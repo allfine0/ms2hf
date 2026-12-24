@@ -661,38 +661,51 @@ def sync_repositories(
                 batch_items: List[FileItem] = []
                 batch_bytes = 0
                 try:
-                    while idx < total_n and len(batch_items) < batch_size:
-                        item = to_transfer[idx]
-                        idx += 1
-                        local_path_box: List[Optional[Path]] = [None]
-                        def dl_action(it=item, box=local_path_box) -> None:
-                            box[0] = source.download_file(
-                                source_repo,
-                                repo_type,
-                                source_revision,
-                                it.path,
-                                batch_dir,
-                                force,
-                            )
-                        try:
-                            _with_retries(
-                                dl_action,
-                                max_retries=max_retries,
-                                retry_sleep=retry_sleep,
-                                retry_label=f"Download {item.path}",
-                            )
-                            lp = local_path_box[0]
-                            if lp is None or not lp.exists():
-                                raise RuntimeError("download did not produce a local path")
-                            batch_items.append(item)
-                            batch_bytes += lp.stat().st_size
-                        except Exception as exc:  # noqa: BLE001
-                            results.append(FileResult(item.path, "failed", str(exc)))
-                            tqdm.write(f"FAILED {item.path}: {exc}")
-                            progress.update(1)
-                            continue
-                        if batch_bytes >= max_batch_bytes:
-                            break
+                    dl_workers = max(1, min(workers, 4))
+                    while idx < total_n and len(batch_items) < batch_size and batch_bytes < max_batch_bytes:
+                        wave_n = min(dl_workers, batch_size - len(batch_items), total_n - idx)
+                        wave = to_transfer[idx : idx + wave_n]
+                        idx += wave_n
+
+                        def _dl_one(it: FileItem) -> Tuple[FileItem, Optional[Path], Optional[str]]:
+                            box: List[Optional[Path]] = [None]
+                            def dl_action() -> None:
+                                box[0] = source.download_file(
+                                    source_repo,
+                                    repo_type,
+                                    source_revision,
+                                    it.path,
+                                    batch_dir,
+                                    force,
+                                )
+                            try:
+                                _with_retries(
+                                    dl_action,
+                                    max_retries=max_retries,
+                                    retry_sleep=retry_sleep,
+                                    retry_label=f"Download {it.path}",
+                                )
+                                lp = box[0]
+                                if lp is None or not lp.exists():
+                                    raise RuntimeError("download did not produce a local path")
+                                return it, lp, None
+                            except Exception as exc:  # noqa: BLE001
+                                return it, None, str(exc)
+
+                        if len(wave) == 1:
+                            wave_res = [_dl_one(wave[0])]
+                        else:
+                            with ThreadPoolExecutor(max_workers=len(wave)) as dl_ex:
+                                wave_res = list(dl_ex.map(_dl_one, wave))
+
+                        for it, lp, err in wave_res:
+                            if err is not None or lp is None:
+                                results.append(FileResult(it.path, "failed", err or "download failed"))
+                                tqdm.write(f"FAILED {it.path}: {err}")
+                                progress.update(1)
+                            else:
+                                batch_items.append(it)
+                                batch_bytes += lp.stat().st_size
 
                     if batch_items:
                         shutil.rmtree(batch_dir / ".cache", ignore_errors=True)
