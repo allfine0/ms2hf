@@ -276,20 +276,31 @@ class ModelScopeBackend:
         # ModelScope dataset repository trees are paginated.
         namespace, name = _split_namespace_name(repo_id)
         page_number = 1
-        page_size = 1000
+        page_size = 100
         out: List[FileItem] = []
         while True:
-            response = self.api.list_repo_tree(
-                dataset_name=name,
-                namespace=namespace,
-                revision=revision or "master",
-                root_path="/",
-                recursive=True,
-                page_number=page_number,
-                page_size=page_size,
-            )
-            data = response.get("Data") or {}
-            files = data.get("Files") or []
+            if hasattr(self.api, "list_repo_tree"):
+                response = self.api.list_repo_tree(
+                    dataset_name=name,
+                    namespace=namespace,
+                    revision=revision or "master",
+                    root_path="/",
+                    recursive=True,
+                    page_number=page_number,
+                    page_size=page_size,
+                )
+                data = response.get("Data") or {}
+                files = data.get("Files") or []
+            else:
+                files = self.api.get_dataset_files(
+                    repo_id=repo_id,
+                    revision=revision or "master",
+                    root_path="/",
+                    recursive=True,
+                    page_number=page_number,
+                    page_size=page_size,
+                    token=self.token,
+                ) or []
             out.extend(_to_file_items(files))
             if len(files) < page_size:
                 break
