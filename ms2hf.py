@@ -365,6 +365,26 @@ class ModelScopeBackend:
             commit_message=commit_message,
         )
 
+    def upload_folder(
+        self,
+        repo_id: str,
+        repo_type: str,
+        folder_path: Path,
+        commit_message: str,
+        target_revision: Optional[str] = None,
+    ) -> None:
+        if target_revision:
+            pass
+        self.api.upload_folder(
+            repo_id=repo_id,
+            repo_type=repo_type,
+            folder_path=str(folder_path),
+            path_in_repo="",
+            token=self.token,
+            commit_message=commit_message,
+            max_workers=4,
+        )
+
     def create_repo(self, repo_id: str, repo_type: str, private: bool) -> None:
         visibility = 1 if private else 5
         try:
@@ -455,8 +475,12 @@ def _with_retries(
             last_error = exc
             if attempt >= max_retries:
                 break
-            print(f"{retry_label} failed ({attempt}/{max_retries}): {exc}; retrying in {retry_sleep:g}s", file=sys.stderr)
-            time.sleep(retry_sleep)
+            wait_s = retry_sleep
+            m = re.search(r"try again after\s+(\d+)\s+seconds", str(exc), re.I)
+            if m:
+                wait_s = min(3700.0, max(retry_sleep, float(m.group(1)) + 5.0))
+            print(f"{retry_label} failed ({attempt}/{max_retries}): {exc}; retrying in {wait_s:g}s", file=sys.stderr)
+            time.sleep(wait_s)
     assert last_error is not None
     raise last_error
 
@@ -483,6 +507,8 @@ def sync_repositories(
     dry_run: bool,
     keep_local: bool,
     commit_message_template: str,
+    batch_size: int = 10,
+    max_batch_gb: float = 6.0,
 ) -> List[FileResult]:
     """Run one repository sync job.
 
@@ -625,6 +651,82 @@ def sync_repositories(
     if not to_transfer:
         return results
 
+    if batch_size > 1 and hasattr(target, "upload_folder"):
+        max_batch_bytes = int(max(0.5, max_batch_gb) * (1024 ** 3))
+        idx = 0
+        total_n = len(to_transfer)
+        with tqdm(total=total_n, desc="Syncing files (batched)", unit="file") as progress:
+            while idx < total_n:
+                batch_dir = Path(tempfile.mkdtemp(prefix="ms2hf-batch-", dir=str(work_dir)))
+                batch_items: List[FileItem] = []
+                batch_bytes = 0
+                try:
+                    while idx < total_n and len(batch_items) < batch_size:
+                        item = to_transfer[idx]
+                        idx += 1
+                        local_path_box: List[Optional[Path]] = [None]
+                        def dl_action(it=item, box=local_path_box) -> None:
+                            box[0] = source.download_file(
+                                source_repo,
+                                repo_type,
+                                source_revision,
+                                it.path,
+                                batch_dir,
+                                force,
+                            )
+                        try:
+                            _with_retries(
+                                dl_action,
+                                max_retries=max_retries,
+                                retry_sleep=retry_sleep,
+                                retry_label=f"Download {item.path}",
+                            )
+                            lp = local_path_box[0]
+                            if lp is None or not lp.exists():
+                                raise RuntimeError("download did not produce a local path")
+                            batch_items.append(item)
+                            batch_bytes += lp.stat().st_size
+                        except Exception as exc:  # noqa: BLE001
+                            results.append(FileResult(item.path, "failed", str(exc)))
+                            tqdm.write(f"FAILED {item.path}: {exc}")
+                            progress.update(1)
+                            continue
+                        if batch_bytes >= max_batch_bytes:
+                            break
+
+                    if batch_items:
+                        shutil.rmtree(batch_dir / ".cache", ignore_errors=True)
+                        first_p = batch_items[0].path
+                        last_p = batch_items[-1].path
+                        commit_msg = f"{direction}: sync batch of {len(batch_items)} file(s) ({first_p} .. {last_p})"
+                        def ul_batch() -> None:
+                            target.upload_folder(
+                                target_repo,
+                                repo_type,
+                                batch_dir,
+                                commit_msg,
+                                target_revision,
+                            )
+                        try:
+                            _with_retries(
+                                ul_batch,
+                                max_retries=max_retries,
+                                retry_sleep=retry_sleep,
+                                retry_label=f"Upload batch ({len(batch_items)} files, {batch_bytes / 1024**2:.1f} MB)",
+                            )
+                            for it in batch_items:
+                                results.append(FileResult(it.path, "uploaded", _format_size(it.size)))
+                            progress.update(len(batch_items))
+                        except Exception as exc:  # noqa: BLE001
+                            for it in batch_items:
+                                results.append(FileResult(it.path, "failed", str(exc)))
+                            tqdm.write(f"FAILED batch ({first_p} .. {last_p}): {exc}")
+                            progress.update(len(batch_items))
+                finally:
+                    if not keep_local:
+                        shutil.rmtree(batch_dir, ignore_errors=True)
+        return results
+
     if workers == 1:
         # Single-threaded mode is slower but minimizes local disk usage.
         iterator: Iterable[FileItem] = tqdm(to_transfer, desc="Syncing files", unit="file")
@@ -722,6 +824,18 @@ def build_parser() -> argparse.ArgumentParser:
         default="{direction}: sync {path}",
         help="Per-file commit message template. Available fields: {direction}, {path}, {file}.",
     )
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=10,
+        help="Files per commit when target supports folder batch upload (default: 10; set 1 for per-file commits).",
+    )
+    parser.add_argument(
+        "--max-batch-gb",
+        type=float,
+        default=6.0,
+        help="Max local disk size (GB) per batch before flushing a commit (default: 6.0).",
+    )
     return parser
 
 
@@ -774,6 +888,8 @@ def run_cli(direction: str, argv: Optional[Sequence[str]] = None) -> int:
             dry_run=args.dry_run,
             keep_local=args.keep_local,
             commit_message_template=args.commit_message_template,
+            batch_size=args.batch_size,
+            max_batch_gb=args.max_batch_gb,
         )
     except KeyboardInterrupt:
         print("Interrupted", file=sys.stderr)
