@@ -1,0 +1,26 @@
+{
+  "description": "Batch 4 (~28 GB) of ~200 GB TouchWAM Scale & SOTA Benchmark: EgoTouch Home (H-P) scenes (complete episodes)",
+  "targets": [
+    {
+      "target_repo": "allfine/TouchWAM_Scale200G_B4_EgoTouch_HomeHP",
+      "repo_type": "dataset",
+      "private": false,
+      "workers": 8,
+      "sources": [
+        {
+          "source_repo": "zhouzhoujy/EgoTouch",
+          "repo_type": "dataset",
+          "dest_prefix": "egotouch",
+          "pack_tar": "egotouch_home_HP.tar",
+          "max_bytes_gb": 28.0,
+          "include_regex": [
+            "^Home/[h-pH-P].*"
+          ],
+          "exclude_regex": [
+            "visualization\\.mp4$"
+          ]
+        }
+      ]
+    }
+  ]
+}

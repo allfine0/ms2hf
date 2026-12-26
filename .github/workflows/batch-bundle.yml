@@ -35,6 +35,12 @@ jobs:
       MS_TOKEN: ${{ secrets.MS_TOKEN }}
       WORK_DIR: /tmp/ms2hf-bundle
     steps:
+      - name: 释放 Runner 磁盘空间（腾出 ~55-65 GB 用于大数据集分片）
+        run: |
+          df -h / /tmp
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h / /tmp
+
       - name: 检出代码
         uses: actions/checkout@v4
 

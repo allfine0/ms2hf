@@ -1,0 +1,26 @@
+{
+  "description": "Batch 5 (~28 GB) of ~200 GB TouchWAM Scale & SOTA Benchmark: EgoTouch Home (Q-Z) scenes (complete episodes)",
+  "targets": [
+    {
+      "target_repo": "allfine/TouchWAM_Scale200G_B5_EgoTouch_HomeQZ",
+      "repo_type": "dataset",
+      "private": false,
+      "workers": 8,
+      "sources": [
+        {
+          "source_repo": "zhouzhoujy/EgoTouch",
+          "repo_type": "dataset",
+          "dest_prefix": "egotouch",
+          "pack_tar": "egotouch_home_QZ.tar",
+          "max_bytes_gb": 28.0,
+          "include_regex": [
+            "^Home/[q-zQ-Z].*"
+          ],
+          "exclude_regex": [
+            "visualization\\.mp4$"
+          ]
+        }
+      ]
+    }
+  ]
+}

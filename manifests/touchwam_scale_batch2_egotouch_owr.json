@@ -1,0 +1,26 @@
+{
+  "description": "Batch 2 (~30 GB) of ~200 GB TouchWAM Scale & SOTA Benchmark: EgoTouch Office + Workbench + Retail scenes (complete episodes, 21x21 tactile pressure + WiLoR + Rokoko + multi-view video, no visualization.mp4)",
+  "targets": [
+    {
+      "target_repo": "allfine/TouchWAM_Scale200G_B2_EgoTouch_OWR",
+      "repo_type": "dataset",
+      "private": false,
+      "workers": 8,
+      "sources": [
+        {
+          "source_repo": "zhouzhoujy/EgoTouch",
+          "repo_type": "dataset",
+          "dest_prefix": "egotouch",
+          "pack_tar": "egotouch_office_workbench_retail.tar",
+          "max_bytes_gb": 28.0,
+          "include_regex": [
+            "^(Office|Workbench|Retail)/.*"
+          ],
+          "exclude_regex": [
+            "visualization\\.mp4$"
+          ]
+        }
+      ]
+    }
+  ]
+}

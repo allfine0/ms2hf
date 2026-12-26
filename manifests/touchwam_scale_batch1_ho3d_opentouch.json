@@ -1,0 +1,33 @@
+{
+  "description": "Batch 1 (~34.6 GB) of ~200 GB TouchWAM Scale & SOTA Benchmark: Full HO3D_v3 (34.36 GB, 68+ sequences, 100k+ frames with GT handVertContact) + Full OpenTouch sample (0.20 GB, all 25+ in-the-wild clips)",
+  "targets": [
+    {
+      "target_repo": "allfine/TouchWAM_Scale200G_B1_HO3D_OpenTouch",
+      "repo_type": "dataset",
+      "private": false,
+      "workers": 6,
+      "sources": [
+        {
+          "source_repo": "jhoonjwa/ho3d_full",
+          "repo_type": "dataset",
+          "dest_prefix": "ho3d_v3_full",
+          "split_gb": 8.0,
+          "include_regex": [
+            "^HO3D_v3\\.zip$",
+            "^HO3D_v3_segmentations_rendered\\.zip$",
+            "^(README|train|evaluation)\\.txt$"
+          ]
+        },
+        {
+          "source_repo": "opentouch-neurips2026/opentouch-sample",
+          "repo_type": "dataset",
+          "dest_prefix": "opentouch_full_sample",
+          "pack_tar": "opentouch_full_sample.tar",
+          "include_regex": [
+            ".*"
+          ]
+        }
+      ]
+    }
+  ]
+}

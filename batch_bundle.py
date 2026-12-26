@@ -78,11 +78,15 @@ def run_bundle_target(
             revision = src.get("revision")
             dest_prefix = src.get("dest_prefix", "").strip("/")
             pack_tar = src.get("pack_tar_gz")
+            pack_tar_raw = src.get("pack_tar")
+            archive_name = pack_tar or pack_tar_raw
+            split_gb = float(src.get("split_gb", 0.0))
+            max_bytes = int(float(src.get("max_bytes_gb", 0.0)) * (1024 ** 3))
             inc = _compile_regexes(src.get("include_regex", []))
             exc = _compile_regexes(src.get("exclude_regex", []))
 
-            if pack_tar and not force and pack_tar in existing_paths:
-                print(f"[SKIP] Archive {pack_tar} already exists in {target_repo}", flush=True)
+            if archive_name and not force and archive_name in existing_paths:
+                print(f"[SKIP] Archive {archive_name} already exists in {target_repo}", flush=True)
                 continue
 
             all_files = hf.list_files(src_repo, src_type, revision)
@@ -90,10 +94,27 @@ def run_bundle_target(
             if not matched:
                 raise RuntimeError(f"0 files matched in {src_repo} ({src_type}) for rules {src.get('include_regex')}")
 
-            if not pack_tar and not force:
+            if max_bytes > 0:
+                # Group by parent directory so episodes are never split mid-directory!
+                by_dir: Dict[str, List[Any]] = {}
+                for it in matched:
+                    parent = it.path.rsplit("/", 1)[0] if "/" in it.path else ""
+                    by_dir.setdefault(parent, []).append(it)
+                kept, acc = [], 0
+                for _, grp in by_dir.items():
+                    grp_sz = sum(int(getattr(x, "size", 0) or 0) for x in grp)
+                    if kept and (acc + grp_sz) > max_bytes:
+                        continue
+                    kept.extend(grp)
+                    acc += grp_sz
+                print(f"[CAP] {src_repo}: capped to {len(kept)}/{len(matched)} files (~{acc / (1024**3):.2f} GB, complete episode dirs)", flush=True)
+                matched = kept
+
+            if not archive_name and not force:
                 matched = [
                     it for it in matched
                     if (f"{dest_prefix}/{it.path}" if dest_prefix else it.path) not in existing_paths
+                    and (f"{dest_prefix}/{it.path}.part00" if dest_prefix else f"{it.path}.part00") not in existing_paths
                 ]
                 if not matched:
                     print(f"[SKIP] All matched files from {src_repo} already exist in {target_repo}", flush=True)
@@ -123,18 +144,20 @@ def run_bundle_target(
 
                 shutil.rmtree(dl_tmp / ".cache", ignore_errors=True)
 
-                if pack_tar:
-                    tar_dest = stage_dir / pack_tar
+                if archive_name:
+                    tar_dest = stage_dir / archive_name
                     tar_dest.parent.mkdir(parents=True, exist_ok=True)
-                    with tarfile.open(tar_dest, "w:gz", compresslevel=1) as tf:
+                    mode = "w:gz" if pack_tar else "w"
+                    kw = {"compresslevel": 1} if pack_tar else {}
+                    with tarfile.open(tar_dest, mode, **kw) as tf:
                         for it, lp in zip(matched, local_paths):
                             arcname = f"{dest_prefix}/{it.path}" if dest_prefix else it.path
                             tf.add(lp, arcname=arcname)
                     sz = tar_dest.stat().st_size
                     digest = _sha256(tar_dest)
-                    print(f"[PACKED] {pack_tar}: {len(matched)} files -> {sz / 1e6:.2f} MB (sha256={digest[:12]})", flush=True)
+                    print(f"[PACKED] {archive_name}: {len(matched)} files -> {sz / 1e6:.2f} MB (sha256={digest[:12]})", flush=True)
                     manifest_records.append({
-                        "artifact": pack_tar,
+                        "artifact": archive_name,
                         "source_repo": src_repo,
                         "source_type": src_type,
                         "num_files": len(matched),
@@ -143,21 +166,54 @@ def run_bundle_target(
                     })
                     staged_count += 1
                 else:
+                    split_bytes = int(split_gb * (1024 ** 3)) if split_gb > 0 else 0
                     for it, lp in zip(matched, local_paths):
                         rel = f"{dest_prefix}/{it.path}" if dest_prefix else it.path
-                        dst = stage_dir / rel
-                        dst.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.move(str(lp), str(dst))
-                        sz = dst.stat().st_size
-                        manifest_records.append({
-                            "artifact": rel,
-                            "source_repo": src_repo,
-                            "source_type": src_type,
-                            "num_files": 1,
-                            "size_bytes": sz,
-                            "sha256": _sha256(dst),
-                        })
-                        staged_count += 1
+                        sz_src = lp.stat().st_size
+                        if split_bytes > 0 and sz_src > split_bytes:
+                            part_idx = 0
+                            with lp.open("rb") as f_in:
+                                while True:
+                                    part_rel = f"{rel}.part{part_idx:02d}"
+                                    part_dst = stage_dir / part_rel
+                                    part_dst.parent.mkdir(parents=True, exist_ok=True)
+                                    written = 0
+                                    with part_dst.open("wb") as f_out:
+                                        while written < split_bytes:
+                                            buf = f_in.read(min(16 << 20, split_bytes - written))
+                                            if not buf:
+                                                break
+                                            f_out.write(buf)
+                                            written += len(buf)
+                                    if written == 0:
+                                        part_dst.unlink(missing_ok=True)
+                                        break
+                                    manifest_records.append({
+                                        "artifact": part_rel,
+                                        "source_repo": src_repo,
+                                        "source_type": src_type,
+                                        "num_files": 1,
+                                        "size_bytes": written,
+                                        "sha256": _sha256(part_dst),
+                                    })
+                                    staged_count += 1
+                                    part_idx += 1
+                            lp.unlink(missing_ok=True)
+                            print(f"[SPLIT] {rel} ({sz_src / (1024**3):.2f} GB) -> {part_idx} chunks", flush=True)
+                        else:
+                            dst = stage_dir / rel
+                            dst.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.move(str(lp), str(dst))
+                            sz = dst.stat().st_size
+                            manifest_records.append({
+                                "artifact": rel,
+                                "source_repo": src_repo,
+                                "source_type": src_type,
+                                "num_files": 1,
+                                "size_bytes": sz,
+                                "sha256": _sha256(dst),
+                            })
+                            staged_count += 1
             finally:
                 shutil.rmtree(dl_tmp, ignore_errors=True)
 

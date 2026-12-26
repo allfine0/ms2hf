@@ -1,0 +1,27 @@
+{
+  "description": "Batch 3 (~30 GB) of ~200 GB TouchWAM Scale & SOTA Benchmark: EgoTouch Outdoor + Home (A-G) scenes (complete episodes, 21x21 tactile pressure + WiLoR + Rokoko + multi-view video)",
+  "targets": [
+    {
+      "target_repo": "allfine/TouchWAM_Scale200G_B3_EgoTouch_OutHomeA",
+      "repo_type": "dataset",
+      "private": false,
+      "workers": 8,
+      "sources": [
+        {
+          "source_repo": "zhouzhoujy/EgoTouch",
+          "repo_type": "dataset",
+          "dest_prefix": "egotouch",
+          "pack_tar": "egotouch_outdoor_homeA.tar",
+          "max_bytes_gb": 28.0,
+          "include_regex": [
+            "^Outdoor/.*",
+            "^Home/[a-gA-G].*"
+          ],
+          "exclude_regex": [
+            "visualization\\.mp4$"
+          ]
+        }
+      ]
+    }
+  ]
+}
