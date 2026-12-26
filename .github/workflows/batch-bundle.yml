@@ -3,14 +3,14 @@ name: 批量合并同步 Bundle 到 ModelScope
 on:
   push:
     paths:
-      - "manifests/*.json"
+      - "manifests/ACTIVE_BATCH.json"
   workflow_dispatch:
     inputs:
       manifest_path:
         description: "Bundle 清单路径"
         required: true
         type: string
-        default: "manifests/touchwam_calibration_bundle.json"
+        default: "manifests/touchwam_scale_batch1_ho3d_opentouch.json"
       force:
         description: "是否强制覆盖已存在产物"
         required: true
@@ -26,16 +26,38 @@ permissions:
   contents: read
 
 jobs:
-  bundle-sync:
-    name: 单次合并提交同步
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    outputs:
+      manifests: ${{ steps.set-matrix.outputs.manifests }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: set-matrix
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "manifests=[\"${{ inputs.manifest_path }}\"]" >> "$GITHUB_OUTPUT"
+          else
+            MAT=$(python3 -c 'import json; print(json.dumps(json.load(open("manifests/ACTIVE_BATCH.json"))["manifests"]))')
+            echo "manifests=${MAT}" >> "$GITHUB_OUTPUT"
+          fi
+
+  bundle-sync:
+    needs: plan
+    name: 合并提交同步 (${{ matrix.manifest }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        manifest: ${{ fromJson(needs.plan.outputs.manifests) }}
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       MS_TOKEN: ${{ secrets.MS_TOKEN }}
       WORK_DIR: /tmp/ms2hf-bundle
     steps:
-      - name: 释放 Runner 磁盘空间（腾出 ~55-65 GB 用于大数据集分片）
+      - name: 释放 Runner 磁盘空间（腾出 ~55-65 GB）
         run: |
           df -h / /tmp
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/share/swift || true
@@ -59,9 +81,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          MANIFEST="${{ inputs.manifest_path || 'manifests/touchwam_calibration_bundle.json' }}"
-          echo "Running merged bundle sync for: ${MANIFEST}"
-          cmd=(python batch_bundle.py "${MANIFEST}" --work-dir "${WORK_DIR}")
+          echo "Running merged bundle sync for: ${{ matrix.manifest }}"
+          cmd=(python batch_bundle.py "${{ matrix.manifest }}" --work-dir "${WORK_DIR}")
           if [ "${{ inputs.force }}" = "true" ]; then
             cmd+=(--force)
           fi
