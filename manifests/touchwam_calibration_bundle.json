@@ -1,0 +1,133 @@
+{
+  "description": "Merged single-commit calibration models and multi-modal GT validation benchmark for TouchWAM / TouchAnything offline calibration audit",
+  "targets": [
+    {
+      "target_repo": "allfine/TouchWAM_Calibration_Models",
+      "repo_type": "model",
+      "private": false,
+      "workers": 6,
+      "sources": [
+        {
+          "source_repo": "PHANES-AI/TouchAnything-v2",
+          "repo_type": "model",
+          "dest_prefix": "touchanything_v2",
+          "include_regex": [
+            "^tactile_epoch17_weights\\.safetensors$",
+            "^tactile_epoch17_weights\\.metadata\\.json$",
+            "^model_epoch17\\.yaml$",
+            "^README\\.md$"
+          ]
+        },
+        {
+          "source_repo": "PHANES-AI/TouchWAM-Pretrain",
+          "repo_type": "model",
+          "dest_prefix": "touchwam_pretrain",
+          "include_regex": [
+            "^config\\.yaml$",
+            "^model_manifest\\.json$",
+            "^tactile_encoder/.*"
+          ]
+        },
+        {
+          "source_repo": "facebook/cotracker3",
+          "repo_type": "model",
+          "dest_prefix": "cotracker3",
+          "include_regex": [
+            "^scaled_offline\\.pth$"
+          ]
+        },
+        {
+          "source_repo": "warmshao/WiLoR-mini",
+          "repo_type": "model",
+          "dest_prefix": "mano",
+          "include_regex": [
+            "^pretrained_models/MANO_RIGHT\\.pkl$",
+            "^pretrained_models/mano_mean_params\\.npz$"
+          ]
+        },
+        {
+          "source_repo": "rolpotamias/WiLoR",
+          "repo_type": "model",
+          "dest_prefix": "wilor",
+          "include_regex": [
+            "^detector\\.pt$"
+          ]
+        }
+      ]
+    },
+    {
+      "target_repo": "allfine/TouchWAM_Calibration_Bench",
+      "repo_type": "dataset",
+      "private": false,
+      "workers": 8,
+      "sources": [
+        {
+          "source_repo": "zhouzhoujy/EgoTouch",
+          "repo_type": "dataset",
+          "dest_prefix": "egotouch",
+          "pack_tar_gz": "egotouch_8eps.tar.gz",
+          "include_regex": [
+            "^Home/boil_water_with_kettle/20260321_192814_390/.*",
+            "^Home/collect_water/20260327_203519_453/.*",
+            "^Home/drag_chair/20260319_214437_052/.*",
+            "^Home/fold_clothes_and_bag/20260410_203522_714/.*",
+            "^Home/fold_shorts/20260320_150909_588/.*",
+            "^Home/fold_t_shirt/20260320_151616_503/.*",
+            "^Home/grasp_body_lotion/20260320_094142_916/.*",
+            "^Home/grasp_cola/20260320_090636_772/.*"
+          ],
+          "exclude_regex": [
+            "visualization\\.mp4$"
+          ]
+        },
+        {
+          "source_repo": "zhenyuxie-zhzh/EgoTouch_hdf5",
+          "repo_type": "dataset",
+          "dest_prefix": "egotouch_cam",
+          "pack_tar_gz": "egotouch_8eps_cam.tar.gz",
+          "include_regex": [
+            "^split\\.json$",
+            "^vipe_chest_depth_camera/Home/boil_water_with_kettle/20260321_192814_390/(camera_params\\.npz|metadata\\.json|camera_type\\.txt)$",
+            "^vipe_chest_depth_camera/Home/collect_water/20260327_203519_453/(camera_params\\.npz|metadata\\.json|camera_type\\.txt)$",
+            "^vipe_chest_depth_camera/Home/drag_chair/20260319_214437_052/(camera_params\\.npz|metadata\\.json|camera_type\\.txt)$",
+            "^vipe_chest_depth_camera/Home/fold_clothes_and_bag/20260410_203522_714/(camera_params\\.npz|metadata\\.json|camera_type\\.txt)$",
+            "^vipe_chest_depth_camera/Home/fold_shorts/20260320_150909_588/(camera_params\\.npz|metadata\\.json|camera_type\\.txt)$",
+            "^vipe_chest_depth_camera/Home/fold_t_shirt/20260320_151616_503/(camera_params\\.npz|metadata\\.json|camera_type\\.txt)$",
+            "^vipe_chest_depth_camera/Home/grasp_body_lotion/20260320_094142_916/(camera_params\\.npz|metadata\\.json|camera_type\\.txt)$",
+            "^vipe_chest_depth_camera/Home/grasp_cola/20260320_090636_772/(camera_params\\.npz|metadata\\.json|camera_type\\.txt)$"
+          ]
+        },
+        {
+          "source_repo": "opentouch-neurips2026/opentouch-sample",
+          "repo_type": "dataset",
+          "dest_prefix": "opentouch_sample",
+          "pack_tar_gz": "opentouch_sample.tar.gz",
+          "include_regex": [
+            "^README\\.md$",
+            "^final_annotation\\.zip$",
+            "^(eat_ygf_p1|fablab_p1|fablab_p3|grocery_plant|grocery_target_p2|home_bedroom|home_kitchen_p2|office_a_p1)\\.hdf5$"
+          ]
+        },
+        {
+          "source_repo": "jhoonjwa/ho3d_full",
+          "repo_type": "dataset",
+          "dest_prefix": "ho3d_barehand",
+          "pack_tar_gz": "ho3d_barehand_3seqs.tar.gz",
+          "include_regex": [
+            "^README\\.txt$",
+            "^train/(MC4|SMu41|SiBF13)/(rgb|meta|seg)/00[0-9][0-9]\\.(jpg|pkl|png)$"
+          ]
+        },
+        {
+          "source_repo": "licesma/egodex_sub",
+          "repo_type": "dataset",
+          "dest_prefix": "egodex_sub",
+          "pack_tar_gz": "egodex_barehand_6eps.tar.gz",
+          "include_regex": [
+            "^(0|1|2|3|4|10)\\.(mp4|hdf5)$"
+          ]
+        }
+      ]
+    }
+  ]
+}

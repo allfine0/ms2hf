@@ -39,6 +39,7 @@ Issues = "https://github.com/pkufool/ms2hf/issues"
 [project.scripts]
 ms2hf = "ms2hf:main_ms2hf"
 hf2ms = "ms2hf:main_hf2ms"
+ms2hf-bundle = "batch_bundle:main"
 
 [tool.setuptools]
-py-modules = ["ms2hf"]
+py-modules = ["ms2hf", "batch_bundle"]

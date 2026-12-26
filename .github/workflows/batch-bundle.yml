@@ -1,0 +1,65 @@
+name: 批量合并同步 Bundle 到 ModelScope
+
+on:
+  push:
+    paths:
+      - "manifests/*.json"
+  workflow_dispatch:
+    inputs:
+      manifest_path:
+        description: "Bundle 清单路径"
+        required: true
+        type: string
+        default: "manifests/touchwam_calibration_bundle.json"
+      force:
+        description: "是否强制覆盖已存在产物"
+        required: true
+        type: boolean
+        default: false
+      dry_run:
+        description: "仅预览不同步"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  bundle-sync:
+    name: 单次合并提交同步
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      MS_TOKEN: ${{ secrets.MS_TOKEN }}
+      WORK_DIR: /tmp/ms2hf-bundle
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install .
+
+      - name: 执行合并打包同步（每个目标仓库仅 1 次 commit）
+        shell: bash
+        run: |
+          set -euo pipefail
+          MANIFEST="${{ inputs.manifest_path || 'manifests/touchwam_calibration_bundle.json' }}"
+          echo "Running merged bundle sync for: ${MANIFEST}"
+          cmd=(python batch_bundle.py "${MANIFEST}" --work-dir "${WORK_DIR}")
+          if [ "${{ inputs.force }}" = "true" ]; then
+            cmd+=(--force)
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            cmd+=(--dry-run)
+          fi
+          "${cmd[@]}"

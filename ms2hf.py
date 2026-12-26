@@ -392,7 +392,7 @@ class ModelScopeBackend:
                 self.api.create_model(model_id=repo_id, visibility=visibility)
             else:
                 namespace, name = _split_namespace_name(repo_id)
-                self.api.create_dataset(dataset_name=name, namespace=namespace, visibility=visibility)
+                self.api.create_dataset(dataset_name=name, namespace=namespace, visibility=visibility, token=self.token)
         except Exception as exc:  # noqa: BLE001 - SDK exception classes vary by version.
             text = str(exc).lower()
             if "exist" in text or "already" in text or "重复" in text:
