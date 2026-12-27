@@ -1,0 +1,31 @@
+{
+  "description": "SADL PushT dataset (43.12 GB) + all official LeWM single_task and four_task checkpoints from DavidSunok/SADL",
+  "targets": [
+    {
+      "target_repo": "allfine/SADL_PushT",
+      "repo_type": "dataset",
+      "private": false,
+      "workers": 4,
+      "sources": [
+        {
+          "source_repo": "DavidSunok/SADL",
+          "repo_type": "model",
+          "dest_prefix": "",
+          "stream_split_gb": 8.0,
+          "stream_parts_per_commit": 4,
+          "include_regex": [
+            "^datasets/pusht_expert_train\\.h5$"
+          ]
+        },
+        {
+          "source_repo": "DavidSunok/SADL",
+          "repo_type": "model",
+          "dest_prefix": "",
+          "include_regex": [
+            "^checkpoints/lewm/.*"
+          ]
+        }
+      ]
+    }
+  ]
+}

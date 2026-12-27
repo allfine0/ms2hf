@@ -1,0 +1,23 @@
+{
+  "description": "SADL Reacher dataset (92.11 GB, streamed in 8GB range chunks) from DavidSunok/SADL",
+  "targets": [
+    {
+      "target_repo": "allfine/SADL_Reacher",
+      "repo_type": "dataset",
+      "private": false,
+      "workers": 4,
+      "sources": [
+        {
+          "source_repo": "DavidSunok/SADL",
+          "repo_type": "model",
+          "dest_prefix": "",
+          "stream_split_gb": 8.0,
+          "stream_parts_per_commit": 4,
+          "include_regex": [
+            "^datasets/reacher\\.h5$"
+          ]
+        }
+      ]
+    }
+  ]
+}

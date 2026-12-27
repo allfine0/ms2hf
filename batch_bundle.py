@@ -11,12 +11,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import shutil
 import sys
 import tarfile
 import tempfile
 import time
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -25,6 +27,7 @@ from ms2hf import (
     HuggingFaceBackend,
     ModelScopeBackend,
     _compile_regexes,
+    _hf_repo_type,
     _matches_filters,
     _normalise_repo_type,
     _with_retries,
@@ -37,6 +40,64 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: f.read(8 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _download_hf_byte_range(
+    url: str,
+    token: Optional[str],
+    start_byte: int,
+    end_byte: int,
+    dst_path: Path,
+) -> int:
+    """Stream exact byte range [start_byte, end_byte] (inclusive) from HF to dst_path."""
+    expected = end_byte - start_byte + 1
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    # Resolve redirect manually so Authorization is not forwarded to cross-origin S3/CDN presigned URLs
+    req_init = urllib.request.Request(url, method="GET")
+    req_init.add_header("Range", f"bytes={start_byte}-{end_byte}")
+    req_init.add_header("User-Agent", "ms2hf-stream-range/1.0")
+    if token:
+        req_init.add_header("Authorization", f"Bearer {token}")
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    opener_no_redir = urllib.request.build_opener(_NoRedirect)
+    final_url = url
+    use_auth = bool(token)
+    try:
+        resp = opener_no_redir.open(req_init, timeout=60)
+        resp.close()
+    except urllib.error.HTTPError as e:
+        if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
+            loc = e.headers["Location"]
+            final_url = urllib.parse.urljoin(url, loc)
+            use_auth = urllib.parse.urlparse(final_url).hostname == urllib.parse.urlparse(url).hostname
+        else:
+            raise
+
+    req = urllib.request.Request(final_url, method="GET")
+    req.add_header("Range", f"bytes={start_byte}-{end_byte}")
+    req.add_header("User-Agent", "ms2hf-stream-range/1.0")
+    if use_auth and token:
+        req.add_header("Authorization", f"Bearer {token}")
+
+    written = 0
+    with urllib.request.urlopen(req, timeout=120) as resp, dst_path.open("wb") as fout:
+        status = getattr(resp, "status", 200)
+        if status not in (200, 206):
+            raise RuntimeError(f"Unexpected HTTP status {status} for Range {start_byte}-{end_byte}")
+        while True:
+            chunk = resp.read(16 << 20)
+            if not chunk:
+                break
+            fout.write(chunk)
+            written += len(chunk)
+    if written != expected:
+        dst_path.unlink(missing_ok=True)
+        raise RuntimeError(f"Range size mismatch for {dst_path.name}: got {written}, expected {expected}")
+    return written
 
 
 def run_bundle_target(
@@ -81,6 +142,8 @@ def run_bundle_target(
             pack_tar_raw = src.get("pack_tar")
             archive_name = pack_tar or pack_tar_raw
             split_gb = float(src.get("split_gb", 0.0))
+            stream_split_gb = float(src.get("stream_split_gb", 0.0))
+            parts_per_commit = int(src.get("stream_parts_per_commit", 4))
             max_bytes = int(float(src.get("max_bytes_gb", 0.0)) * (1024 ** 3))
             inc = _compile_regexes(src.get("include_regex", []))
             exc = _compile_regexes(src.get("exclude_regex", []))
@@ -93,6 +156,107 @@ def run_bundle_target(
             matched = [it for it in all_files if _matches_filters(it.path, inc, exc)]
             if not matched:
                 raise RuntimeError(f"0 files matched in {src_repo} ({src_type}) for rules {src.get('include_regex')}")
+
+            if stream_split_gb > 0 and not archive_name:
+                from huggingface_hub import hf_hub_url
+
+                chunk_bytes = int(stream_split_gb * (1024 ** 3))
+                infos = {
+                    info.path: int(info.size)
+                    for info in hf.api.get_paths_info(
+                        repo_id=src_repo,
+                        paths=[it.path for it in matched],
+                        repo_type=_hf_repo_type(src_type),
+                        revision=revision,
+                    )
+                }
+                for it in matched:
+                    rel = f"{dest_prefix}/{it.path}" if dest_prefix else it.path
+                    total_sz = infos[it.path]
+                    url = hf_hub_url(
+                        repo_id=src_repo,
+                        filename=it.path,
+                        repo_type=_hf_repo_type(src_type),
+                        revision=revision,
+                    )
+                    if total_sz <= chunk_bytes:
+                        if not force and rel in existing_paths:
+                            print(f"[SKIP] {rel} already exists in {target_repo}", flush=True)
+                            continue
+                        if dry_run:
+                            print(f"  dry-run stream single: {rel} ({total_sz / 1e6:.1f} MB)", flush=True)
+                            continue
+                        dst = stage_dir / rel
+                        _with_retries(
+                            lambda: _download_hf_byte_range(url, hf.token, 0, total_sz - 1, dst),
+                            max_retries=4,
+                            retry_sleep=10.0,
+                            retry_label=f"HF range {it.path}",
+                        )
+                        manifest_records.append({
+                            "artifact": rel,
+                            "source_repo": src_repo,
+                            "source_type": src_type,
+                            "num_files": 1,
+                            "size_bytes": total_sz,
+                            "sha256": _sha256(dst),
+                        })
+                        staged_count += 1
+                        continue
+
+                    n_parts = math.ceil(total_sz / chunk_bytes)
+                    needed_parts = [
+                        p_idx for p_idx in range(n_parts)
+                        if force or f"{rel}.part{p_idx:02d}" not in existing_paths
+                    ]
+                    if not needed_parts:
+                        print(f"[SKIP] All {n_parts} parts of {rel} already exist in {target_repo}", flush=True)
+                        continue
+                    print(f"[STREAM-SPLIT] {rel} ({total_sz / (1024**3):.2f} GB) -> {len(needed_parts)}/{n_parts} parts ({parts_per_commit} parts/commit)", flush=True)
+                    if dry_run:
+                        continue
+                    for b_start in range(0, len(needed_parts), parts_per_commit):
+                        batch_parts = needed_parts[b_start : b_start + parts_per_commit]
+                        batch_dir = Path(tempfile.mkdtemp(prefix="ms2hf-streambatch-", dir=str(work_root)))
+                        try:
+                            batch_bytes = 0
+                            for p_idx in batch_parts:
+                                s_byte = p_idx * chunk_bytes
+                                e_byte = min(total_sz - 1, (p_idx + 1) * chunk_bytes - 1)
+                                part_rel = f"{rel}.part{p_idx:02d}"
+                                part_dst = batch_dir / part_rel
+                                print(f"  [RANGE] {part_rel}: bytes {s_byte}..{e_byte} ({(e_byte - s_byte + 1)/(1024**3):.2f} GB)", flush=True)
+                                _with_retries(
+                                    lambda u=url, sb=s_byte, eb=e_byte, pd=part_dst: _download_hf_byte_range(u, hf.token, sb, eb, pd),
+                                    max_retries=4,
+                                    retry_sleep=10.0,
+                                    retry_label=f"HF range {part_rel}",
+                                )
+                                sz_w = e_byte - s_byte + 1
+                                batch_bytes += sz_w
+                                manifest_records.append({
+                                    "artifact": part_rel,
+                                    "source_repo": src_repo,
+                                    "source_type": src_type,
+                                    "num_files": 1,
+                                    "size_bytes": sz_w,
+                                    "sha256": _sha256(part_dst),
+                                })
+                            c_msg = f"stream-split sync {rel}: parts {batch_parts[0]:02d}..{batch_parts[-1]:02d} ({batch_bytes / (1024**3):.2f} GB)"
+                            print(f"  [UPLOAD BATCH] {target_repo}: {c_msg}", flush=True)
+                            _with_retries(
+                                lambda bd=batch_dir, cm=c_msg: ms.upload_folder(target_repo, target_type, bd, cm),
+                                max_retries=4,
+                                retry_sleep=20.0,
+                                retry_label=f"ModelScope upload_folder {target_repo} batch {b_start}",
+                            )
+                            time.sleep(8.0)
+                        finally:
+                            shutil.rmtree(batch_dir, ignore_errors=True)
+                # Ensure bundle_manifest.json is still committed at the end if any stream batches uploaded
+                if manifest_records and staged_count == 0:
+                    staged_count = 1
+                continue
 
             if max_bytes > 0:
                 # Group by parent directory (or file stem for flat repos) so episodes are never split!
