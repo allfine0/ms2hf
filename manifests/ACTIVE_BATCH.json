@@ -1,9 +1,5 @@
 {
   "manifests": [
-    "manifests/touchwam_scale_batch1_ho3d_opentouch.json",
-    "manifests/touchwam_scale_batch2_egotouch_owr.json",
-    "manifests/touchwam_scale_batch3_egotouch_outhomeA.json",
-    "manifests/touchwam_scale_batch4_egotouch_homeHP.json",
-    "manifests/touchwam_scale_batch5_egotouch_homeQZ.json"
+    "manifests/touchwam_egodex_pretrain_b1.json"
   ]
 }

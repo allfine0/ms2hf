@@ -95,10 +95,10 @@ def run_bundle_target(
                 raise RuntimeError(f"0 files matched in {src_repo} ({src_type}) for rules {src.get('include_regex')}")
 
             if max_bytes > 0:
-                # Group by parent directory so episodes are never split mid-directory!
+                # Group by parent directory (or file stem for flat repos) so episodes are never split!
                 by_dir: Dict[str, List[Any]] = {}
                 for it in matched:
-                    parent = it.path.rsplit("/", 1)[0] if "/" in it.path else ""
+                    parent = it.path.rsplit("/", 1)[0] if "/" in it.path else it.path.rsplit(".", 1)[0]
                     by_dir.setdefault(parent, []).append(it)
                 kept, acc = [], 0
                 for _, grp in by_dir.items():

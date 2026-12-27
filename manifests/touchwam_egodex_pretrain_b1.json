@@ -1,0 +1,23 @@
+{
+  "description": "Batch 1 (~24 GB) of EgoDex sensorless egocentric video + 3D hand poses for Stage 1 Ego-Interaction-JEPA pretraining",
+  "targets": [
+    {
+      "target_repo": "allfine/TouchWAM_EgoDex_Pretrain_B1",
+      "repo_type": "dataset",
+      "private": false,
+      "workers": 8,
+      "sources": [
+        {
+          "source_repo": "licesma/egodex_sub",
+          "repo_type": "dataset",
+          "dest_prefix": "egodex_sub",
+          "pack_tar": "egodex_sub_b1.tar",
+          "max_bytes_gb": 24.0,
+          "include_regex": [
+            "^.*\\.(mp4|hdf5)$"
+          ]
+        }
+      ]
+    }
+  ]
+}
