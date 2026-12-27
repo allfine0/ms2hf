@@ -1,0 +1,24 @@
+{
+  "description": "SADL TwoRoom benchmark dataset (11.90 GB) + official LeWM seed3073 checkpoint from DavidSunok/SADL",
+  "targets": [
+    {
+      "target_repo": "allfine/SADL_TwoRoom",
+      "repo_type": "dataset",
+      "private": false,
+      "workers": 4,
+      "sources": [
+        {
+          "source_repo": "DavidSunok/SADL",
+          "repo_type": "model",
+          "dest_prefix": "",
+          "split_gb": 8.0,
+          "include_regex": [
+            "^datasets/tworoom\\.h5$",
+            "^datasets/SHA256SUMS$",
+            "^checkpoints/lewm/single_task/seed3073/tworoom/.*"
+          ]
+        }
+      ]
+    }
+  ]
+}
