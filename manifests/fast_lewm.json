@@ -1,0 +1,19 @@
+{
+  "description": "Fast-LeWorldModel official pretrained checkpoints (naiverer/fast-leworldmodel) for DR-Saddle-QRE head-to-head evaluation",
+  "targets": [
+    {
+      "target_repo": "allfine/Fast-LeWM",
+      "repo_type": "model",
+      "private": false,
+      "workers": 4,
+      "sources": [
+        {
+          "source_repo": "naiverer/fast-leworldmodel",
+          "repo_type": "model",
+          "dest_prefix": "",
+          "include_regex": [".*"]
+        }
+      ]
+    }
+  ]
+}

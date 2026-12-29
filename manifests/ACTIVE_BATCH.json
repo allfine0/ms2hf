@@ -1,7 +1,5 @@
 {
   "manifests": [
-    "manifests/sadl_pusht.json",
-    "manifests/sadl_reacher.json",
-    "manifests/sadl_cube.json"
+    "manifests/fast_lewm.json"
   ]
 }
